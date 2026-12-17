@@ -69,7 +69,7 @@ load test_helper
   echo '{"alpha": "keys"}' > "$CLAUDE_CODE_HOME/keybindings.json"
   echo '{"mcpServers": {"alpha": true}}' > "$HOME/.claude.json"
 
-  run_cli_ok use beta
+  run_cli_ok use beta <<< y
 
   local alpha_dir
   alpha_dir="$(profile_dir alpha)"
@@ -92,7 +92,7 @@ load test_helper
   run_cli_ok use profile2
   echo '{"profile2": true}' > "$CLAUDE_CODE_HOME/settings.json"
 
-  run_cli_ok use profile1
+  run_cli_ok use profile1 <<< y
 
   grep -q '"profile1"' "$CLAUDE_CODE_HOME/settings.json"
   grep -q "Profile1 notes" "$CLAUDE_CODE_HOME/CLAUDE.md"
@@ -147,7 +147,7 @@ load test_helper
   run_cli_ok fork target
   # target is active after fork — give it a distinctive marker
   echo '{"target_marker": true}' > "$CLAUDE_CODE_HOME/settings.json"
-  run_cli_ok use keeper
+  run_cli_ok use keeper <<< y
   run_cli_ok deactivate --keep
 
   mkdir -p "$CLAUDE_CODE_HOME/skills/precious"
@@ -299,7 +299,7 @@ load test_helper
   echo '{"keeper_change": true}' > "$CLAUDE_CODE_HOME/settings.json"
 
   # --force only bypasses the detached guard — never the auto-save
-  run_cli_ok use --force target
+  run_cli_ok use --force target <<< y
   grep -q '"keeper_change"' "$(profile_dir keeper)/settings.json"
 }
 

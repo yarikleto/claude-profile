@@ -262,3 +262,17 @@ EOF
   [[ "$output" == *"projects/-repo/memory/MEMORY.md"* ]]
   [[ "$output" != *"session.jsonl"* ]]
 }
+
+@test "active diff reads committed files without creating a signed scratch commit or copying sessions" {
+  run_cli_ok fork work
+  git config --global commit.gpgsign true
+  git config --global gpg.program "$HOME/no-signer"
+  mkdir -p "$CLAUDE_CODE_HOME/projects/foo"
+  touch "$CLAUDE_CODE_HOME/projects/foo/chat.jsonl"
+  chmod 000 "$CLAUDE_CODE_HOME/projects/foo/chat.jsonl"
+  echo changed > "$CLAUDE_CODE_HOME/settings.json"
+  run_cli diff
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'M\tsettings.json'* ]]
+  [[ "$output" != *chat.jsonl* ]]
+}

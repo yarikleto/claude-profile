@@ -98,6 +98,9 @@ ${CYAN}${BOLD}COMMANDS${NC}
   ${BOLD}deactivate${NC} ${DIM}[--keep]${NC}             Turn off profiles, restore original
                                   ${DIM}--keep: detach without restoring backup${NC}
 
+  use, switch, new and fork ask before saving changes to versioned files.
+  Answer y to save and continue or press Enter to stay on the current profile.
+
 ${CYAN}${BOLD}HISTORY${NC}
   ${BOLD}save${NC} ${DIM}[name] [-m message]${NC}      Save & commit current state
   ${BOLD}history${NC} ${DIM}[name]${NC}                View change history (git log)

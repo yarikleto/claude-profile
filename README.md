@@ -129,7 +129,7 @@ Permission rules from every file merge into one set, evaluated `deny` → `ask` 
 ```
 new <name> [--force]    Create a clean empty profile and activate it
 fork <name>             Copy current state into a new profile
-use <name> [--force]    Switch to a profile (auto-saves current)
+use <name> [--force]    Switch to a profile (review changes before saving)
 list                    List all profiles, highlight active
 current                 Print active profile name
 show [name]             Show profile contents
@@ -141,6 +141,30 @@ deactivate --keep       Detach from profiles, keep current config
 
 > [!WARNING]
 > Quit your Claude Code sessions before you switch. Claude Code watches its settings files and reloads `permissions` and `hooks` into a running session, so `use` can replace a live session's guardrails mid-conversation. It also moves that session's transcript and history files out from under it.
+
+### Reviewing changes before a switch
+
+If an update installs a skill or changes your settings, `use` (also
+`switch`), `new`, and `fork` show what changed in the active profile
+since its last save. The preview shows paths only.
+
+```text
+$ claude-profile use home
+▸ Unsaved changes in work
+  Deleted   agents/old.md
+  Modified  settings.json
+  Added     skills/review/SKILL.md
+Save changes to work and switch to home? [y/N]
+```
+
+Enter `y` or `yes` to save and continue. Any other answer, Enter, or closed
+input cancels the command with a nonzero exit status. Your edits stay live
+and the current profile stays active. `--force` only applies to detached
+configurations. Scripts can run `claude-profile save` before switching.
+
+The preview follows [Git tracking](docs/configuration.md#git-tracking).
+If only excluded files changed, such as transcripts, caches or plugins,
+they still move with the profile without a prompt.
 
 ### Deactivating and coming back
 
@@ -213,7 +237,7 @@ The `install.sh` and curl one-liner installs configure this automatically; after
 ## Safety
 
 - **Original backup** — your pre-profiles config is backed up once on first use. Normal profile operations do not overwrite or delete it, so it remains the safety net while the profiles data directory exists.
-- **Auto-save on switch** — `use` saves the current profile before switching. No changes are lost.
+- **Review before switching** — confirm changes to versioned files before the current profile is saved.
 - **No silent overwrite when unsaved** — when no profile would auto-save your live config (after `deactivate`, or if the active profile's directory is missing), `use` and `new` refuse to wipe it. Run `claude-profile fork <name>` to preserve it as a profile, or re-run with `--force` to discard it.
 - **Full isolation** — each profile is an independent copy. Changing one never affects another.
 - **Clean exit** — `deactivate` restores your original state. `deactivate --keep` keeps your current config for [migration](#migrating-to-native-claude-code-profiles).

@@ -138,7 +138,7 @@ load test_helper
   echo '{"who":"P"}' > "$CLAUDE_CODE_HOME/settings.json"
   mkdir -p "$CLAUDE_CODE_HOME/agents"
   echo 'AGENT-P' > "$CLAUDE_CODE_HOME/agents/a.md"
-  run_cli_ok fork P          # P active with {who:P}
+  run_cli_ok fork P <<< y          # P active with {who:P}
 
   # Simulate deactivate dying mid outgoing-save of P: settings.json already
   # moved into P's profile and gone from live, agents/ not yet moved. The

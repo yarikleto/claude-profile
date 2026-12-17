@@ -54,59 +54,27 @@ cmd_diff() {
 
 _snapshot_live_for_diff() {
   local dst="$1"
-  local f
+  local f base project
   for f in "$CLAUDE_DIR"/* "$CLAUDE_DIR"/.*; do
-    local base
-    base="$(basename "$f")"
-    # The user's live .git/.gitignore must not be ingested — a live
-    # .gitignore's rules would hide untracked changes from the diff
-    if _skip_live_entry "$base"; then
+    base="${f##*/}"
+    if _skip_live_entry "$base" || _git_history_path_is_excluded "$base"; then
       continue
     fi
-    if [[ -e "$f" ]]; then
+    if [[ "$base" == projects ]]; then
+      # Switches move transcripts in place. Never duplicate them just to preview a save.
+      for project in "$f"/* "$f"/.[!.]* "$f"/..?*; do
+        if [[ -e "$project/memory" ]]; then
+          mkdir -p "$dst/projects/${project##*/}" || return 1
+          cp -RL "$project/memory" "$dst/projects/${project##*/}/memory" || return 1
+        fi
+      done
+    elif [[ -e "$f" ]]; then
       cp -RL "$f" "$dst/$base" || return 1
     fi
   done
   if [[ -e "$CLAUDE_JSON_FILE" ]]; then
     cp -L "$CLAUDE_JSON_FILE" "$(_profile_home_json "$dst")" || return 1
   fi
-}
-
-_clear_diff_worktree() {
-  local repo="$1"
-  local f
-  for f in "$repo"/* "$repo"/.*; do
-    local base
-    base="$(basename "$f")"
-    if [[ "$base" == "." || "$base" == ".." || "$base" == ".git" ]]; then
-      continue
-    fi
-    rm -rf "$f"
-  done
-}
-
-_prepare_diff_baseline_repo() {
-  local profile_dir="$1" repo="$2"
-  local ignore_content=""
-
-  if [[ -f "$profile_dir/.gitignore" ]]; then
-    ignore_content="$(cat "$profile_dir/.gitignore")"
-  fi
-
-  if git -C "$profile_dir" rev-parse --verify HEAD >/dev/null 2>&1; then
-    git -C "$profile_dir" archive HEAD | tar -x -f - -C "$repo" || return 1
-    if [[ -z "$ignore_content" && -f "$repo/.gitignore" ]]; then
-      ignore_content="$(cat "$repo/.gitignore")"
-    fi
-  fi
-
-  git -C "$repo" init -q || return 1
-  if [[ -n "$ignore_content" ]]; then
-    printf '%s\n' "$ignore_content" >> "$repo/.git/info/exclude"
-  fi
-  rm -f "$repo/.gitignore"
-  _git_stage_history_paths "$repo" || return 1
-  git -C "$repo" commit -q -m "Diff baseline" --allow-empty || return 1
 }
 
 _print_diff_changes() {
@@ -118,54 +86,39 @@ _print_diff_changes() {
   fi
 }
 
-# Status of live files against the active profile's committed baseline.
-# Rebuilds the baseline in $repo, overlays the live snapshot, then diffs —
-# this catches deletions that comparing against the thin profile dir misses.
-_active_diff_status() {
-  local profile_dir="$1" repo="$2"
-  mkdir -p "$repo" || return 1
-  _prepare_diff_baseline_repo "$profile_dir" "$repo" || return 1
-  _clear_diff_worktree "$repo" || return 1
-  _snapshot_live_for_diff "$repo" || return 1
-  _diff_git_status "$repo" --display-only
-}
-
-_diff_active_unsaved() {
-  local profile_dir="$1"
-  local tmp changes rc=0
-  tmp="$(mktemp -d)" || return 1
-
-  changes="$(_active_diff_status "$profile_dir" "$tmp/repo")" || rc=$?
-  rm -rf "$tmp"
-  [[ "$rc" -eq 0 ]] || return "$rc"
-
-  _print_diff_changes "$changes"
-}
-
-_diff_profile_unsaved() {
-  local profile_dir="$1"
-  local changes rc=0
-  changes="$(_diff_git_status "$profile_dir" --display-only)" || rc=$?
-  [[ "$rc" -eq 0 ]] || return "$rc"
-
-  _print_diff_changes "$changes"
-}
+# A move-loaded profile has no payload left. Compare live files with its
+# committed tree using the private index and objects from _diff_git_status.
+_active_diff_status() (
+  local profile_dir="$1" tmp
+  tmp="$(mktemp -d "$PROFILES_DIR/.live-diff.XXXXXX")" || return 1
+  trap 'rm -rf -- "${tmp:?}"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  if [[ -f "$profile_dir/.gitignore" && ! -L "$profile_dir/.gitignore" ]]; then
+    cp "$profile_dir/.gitignore" "$tmp/.gitignore" || return 1
+  fi
+  _snapshot_live_for_diff "$tmp" || return 1
+  GIT_DIR="$(_canonical_path "$profile_dir/.git")" || return 1
+  GIT_WORK_TREE="$(_canonical_path "$tmp")" || return 1
+  export GIT_DIR GIT_WORK_TREE
+  _diff_git_status "$tmp" --display-only
+)
 
 _diff_unsaved() {
-  local name="$1" profile_dir="$2"
-  local diff_rc=0
+  local name="$1" profile_dir="$2" changes rc=0
   echo -e "${CYAN}${BOLD}Unsaved changes: $name${NC}"
   echo ""
 
   if [[ "$(get_current)" == "$name" ]]; then
-    _diff_active_unsaved "$profile_dir" || diff_rc=$?
+    changes="$(_active_diff_status "$profile_dir")" || rc=$?
   else
-    _diff_profile_unsaved "$profile_dir" || diff_rc=$?
+    changes="$(_diff_git_status "$profile_dir" --display-only)" || rc=$?
   fi
-  if [[ "$diff_rc" -ne 0 ]]; then
+  if [[ "$rc" -ne 0 ]]; then
     err "Could not inspect unsaved changes for $(_pname "$name")"
-    return "$diff_rc"
+    return "$rc"
   fi
+  _print_diff_changes "$changes"
 }
 
 _diff_since_ref() {

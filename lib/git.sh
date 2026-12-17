@@ -167,7 +167,7 @@ _git_diff_history() {
   for pattern in "${HISTORY_EXCLUDED_PATHS[@]}"; do
     excluded_paths+=(":(top,exclude,glob)$pattern" ":(top,exclude,glob)$pattern/**")
   done
-  git -C "$dir" diff "$@" -- . ':(exclude).gitignore' "${excluded_paths[@]}"
+  git -C "$dir" -c core.quotePath=false diff "$@" -- . ':(exclude).gitignore' "${excluded_paths[@]}"
 }
 
 # Stage exactly the paths covered by profile history. The root ignore policy is
@@ -292,6 +292,17 @@ _git_stage_history_paths() (
   fi
 )
 
+# Only a symbolic HEAD pointing to an absent ref is a valid empty baseline.
+_git_head_is_unborn() {
+  local dir="$1" ref
+  ref="$(git -C "$dir" symbolic-ref -q HEAD 2>/dev/null)" || return 1
+  if git -C "$dir" show-ref --verify --quiet "$ref" 2>/dev/null; then
+    return 1
+  else
+    [[ "$?" -eq 1 ]]
+  fi
+}
+
 # Report versioned worktree changes without modifying the repository's real
 # index or object store. Restore uses this to verify its safety snapshots; diff
 # uses it to inspect inactive profiles.
@@ -335,14 +346,16 @@ _diff_git_status() (
   unset GIT_ALTERNATE_OBJECT_DIRECTORIES
 
   if ! git -C "$repo" read-tree HEAD 2>/dev/null; then
-    return 1
+    [[ "$display_only" == "--display-only" ]] || return 1
+    _git_head_is_unborn "$repo" || return 1
+    git -C "$repo" read-tree --empty 2>/dev/null || return 1
   fi
   if ! _git_stage_history_paths "$repo" "$index"; then
     return 1
   fi
   if [[ "$display_only" == "--display-only" ]]; then
     changes="$(_git_diff_history "$repo" \
-      --cached --name-status --no-renames HEAD 2>/dev/null)" || return 1
+      --cached --name-status --no-renames 2>/dev/null)" || return 1
   else
     # Restore must detect failed exclusion commits: a legacy rollback tree
     # could otherwise reapply credentials that the display diff hides.
@@ -376,11 +389,14 @@ _git_commit_history_transaction() {
   local dir="$1" msg="$2" allow_empty="${3:-false}"
   local index backup real_index old_index_present=false
   local old_head="" old_tree="" new_tree="" new_commit=""
-  local head_ref="" head_ref_status=0
   local has_head=false changed=false
 
   _GIT_COMMIT_HEAD=""
 
+  # Git resolves GIT_INDEX_FILE after changing directory with -C.
+  if [[ "$dir" != /* ]]; then
+    dir="$PWD/$dir"
+  fi
   real_index="$dir/.git/index"
   if [[ -L "$real_index" || ( -e "$real_index" && ! -f "$real_index" ) ]]; then
     _git_history_warn "$dir" "git index is not a regular file"
@@ -406,19 +422,7 @@ _git_commit_history_transaction() {
       return 0
     fi
   else
-    # HEAD^{commit} also fails for dangling refs and non-commit objects. Only
-    # a symbolic HEAD whose target ref does not exist is genuinely unborn.
-    if ! head_ref="$(git -C "$dir" symbolic-ref -q HEAD 2>/dev/null)"; then
-      rm -f "$index"
-      _git_history_warn "$dir" "could not resolve current git HEAD"
-      return 0
-    fi
-    if git -C "$dir" show-ref --verify --quiet "$head_ref" 2>/dev/null; then
-      head_ref_status=0
-    else
-      head_ref_status=$?
-    fi
-    if [[ "$head_ref_status" -ne 1 ]]; then
+    if ! _git_head_is_unborn "$dir"; then
       rm -f "$index"
       _git_history_warn "$dir" "could not resolve current git HEAD"
       return 0

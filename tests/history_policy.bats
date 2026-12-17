@@ -109,7 +109,7 @@ EOF
 
   echo auto-v2 > "$external/projects/-repo/memory/MEMORY.md"
   echo agent-v2 > "$external/agent-memory/researcher/MEMORY.md"
-  run_cli_ok use alpha
+  run_cli_ok use alpha <<< y
 
   [[ "$output" != *"history skipped"* ]]
   [ ! -L "$dir/projects" ]
@@ -143,7 +143,7 @@ EOF
   echo project-v2 > "$external/project/memory/MEMORY.md"
   echo memory-v2 > "$external/memory/MEMORY.md"
   echo agent-v2 > "$external/agent/MEMORY.md"
-  run_cli_ok use alpha
+  run_cli_ok use alpha <<< y
 
   [[ "$output" != *"history skipped"* ]]
   [ ! -L "$dir/projects/-linked" ]
@@ -981,7 +981,7 @@ assert_restore_preserves_session_history() {
   rm "$CLAUDE_CODE_HOME/sessions/123.abc.key"
   echo settings-current > "$CLAUDE_CODE_HOME/settings.json"
   if [[ "$inactive" == true ]]; then
-    run_cli_ok new other
+    run_cli_ok new other <<< y
     restored="$dir"
   else
     restored="$CLAUDE_CODE_HOME"

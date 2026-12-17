@@ -11,7 +11,7 @@ load test_helper
 
   echo '{"alpha_only": true}' > "$CLAUDE_CODE_HOME/settings.json"
 
-  run_cli_ok use beta
+  run_cli_ok use beta <<< y
 
   grep -q '"effortLevel"' "$CLAUDE_CODE_HOME/settings.json"
   ! grep -q '"alpha_only"' "$CLAUDE_CODE_HOME/settings.json"
@@ -56,9 +56,9 @@ load test_helper
 
   run_cli_ok use alpha
   echo '{"alpha": true}' > "$CLAUDE_CODE_HOME/settings.json"
-  run_cli_ok use beta
+  run_cli_ok use beta <<< y
   echo '{"beta": true}' > "$CLAUDE_CODE_HOME/settings.json"
-  run_cli_ok use alpha
+  run_cli_ok use alpha <<< y
   run_cli_ok deactivate
 
   grep -q '"effortLevel"' "$CLAUDE_CODE_HOME/settings.json"

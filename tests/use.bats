@@ -26,7 +26,7 @@ load test_helper
   run_cli_ok fork default
   # fork auto-activates default
   echo '{"changed_while_active": true}' > "$CLAUDE_CODE_HOME/settings.json"
-  run_cli_ok new other
+  run_cli_ok new other <<< y
   # new auto-saves default before activating other
 
   local dir="$(profile_dir default)"
@@ -137,7 +137,7 @@ load test_helper
   run_cli_ok use alpha
 
   rm -f "$HOME/.claude.json"
-  run_cli_ok use beta
+  run_cli_ok use beta <<< y
   run_cli_ok use alpha
 
   [ ! -f "$HOME/.claude.json" ]
@@ -209,4 +209,102 @@ load test_helper
     && "$output" == *"settings.json"* \
     && "$output" == *"skills"* \
     && "$output" == *".claude.json"* ]]
+}
+
+@test "switch review: lists changes before saving and leaves both profiles alone on refusal" {
+  run_cli_ok fork home
+  run_cli_ok new work
+  run_cli_ok use home
+  local before
+  before="$(git -C "$(profile_dir home)" rev-parse HEAD)"
+  mkdir -p "$CLAUDE_CODE_HOME/skills/ревью кода"
+  echo private > "$CLAUDE_CODE_HOME/skills/ревью кода/SKILL.md"
+  echo secret > "$CLAUDE_CODE_HOME/settings.json"
+  rm "$CLAUDE_CODE_HOME/skills/my-skill/SKILL.md"
+
+  run_cli use work <<< n
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Added"*"skills/ревью кода/SKILL.md"* ]]
+  [[ "$output" == *"Modified"*"settings.json"* ]]
+  [[ "$output" == *"Deleted"*"skills/my-skill/SKILL.md"* ]]
+  [[ "$output" == *"Save changes to home and switch to work? [y/N]"*"ancelled"* ]]
+  [[ "$output" != *private* && "$output" != *secret* ]]
+  [ "$(cat "$CLAUDE_PROFILE_HOME/.current")" = home ]
+  [ "$(git -C "$(profile_dir home)" rev-parse HEAD)" = "$before" ]
+  [ ! -e "$(profile_dir home)/settings.json" ]
+  [ -f "$(profile_dir work)/settings.json" ]
+  [ "$(cat "$CLAUDE_CODE_HOME/settings.json")" = secret ]
+  [ -f "$CLAUDE_CODE_HOME/skills/ревью кода/SKILL.md" ]
+  [ ! -e "$CLAUDE_PROFILE_HOME/.op-in-progress" ]
+  [ ! -e "$CLAUDE_PROFILE_HOME/.lock" ]
+}
+
+@test "switch review: only explicit consent saves an added skill, even with --force" {
+  run_cli_ok fork home
+  run_cli_ok fork work
+  mkdir -p "$CLAUDE_CODE_HOME/skills/review"
+  echo review > "$CLAUDE_CODE_HOME/skills/review/SKILL.md"
+  run_cli switch home --force </dev/null
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"[y/N]"* ]]
+  [ "$(cat "$CLAUDE_PROFILE_HOME/.current")" = work ]
+
+  run_cli switch home <<< Yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"skills/review/SKILL.md"*"[y/N]"*"Active profile: home"* ]]
+  [ "$(git -C "$(profile_dir work)" show HEAD:skills/review/SKILL.md)" = review ]
+  [ ! -e "$CLAUDE_CODE_HOME/skills/review" ]
+}
+
+@test "switch review: new and fork cancel before creating a destination on Enter" {
+  run_cli_ok fork work
+  echo changed > "$HOME/.claude.json"
+  local command
+  for command in new fork; do
+    run_cli "$command" other <<< ""
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"Modified"*".claude.json"*"[y/N]"* ]]
+    [ ! -e "$(profile_dir other)" ]
+    [ "$(cat "$CLAUDE_PROFILE_HOME/.current")" = work ]
+    [ "$(cat "$HOME/.claude.json")" = changed ]
+    grep -q mcpServers "$(profile_dir work)/.claude-profile-home.json"
+    [ ! -e "$CLAUDE_PROFILE_HOME/.op-in-progress" ]
+  done
+}
+
+@test "switch review: runtime changes need no consent or temporary transcript copies" {
+  run_cli_ok fork home
+  run_cli_ok fork work
+  mkdir -p "$CLAUDE_CODE_HOME/projects/foo" "$CLAUDE_CODE_HOME/cache"
+  touch "$CLAUDE_CODE_HOME/projects/foo/chat.jsonl" "$CLAUDE_CODE_HOME/cache/item"
+  chmod 000 "$CLAUDE_CODE_HOME/projects/foo/chat.jsonl" "$CLAUDE_CODE_HOME/cache/item"
+  run_cli use home </dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"[y/N]"* ]]
+  [ -f "$(profile_dir work)/projects/foo/chat.jsonl" ]
+}
+
+@test "switch review: inspection failure stops before the save marker" {
+  run_cli_ok fork home
+  run_cli_ok fork work
+  chmod 000 "$CLAUDE_CODE_HOME/settings.json"
+  run_cli use home <<< y
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Could not inspect unsaved changes"* ]]
+  [ -f "$CLAUDE_CODE_HOME/settings.json" ]
+  [ ! -e "$CLAUDE_PROFILE_HOME/.op-in-progress" ]
+  [ "$(cat "$CLAUDE_PROFILE_HOME/.current")" = work ]
+}
+
+@test "switch review: a profile with no initial commit still requires consent" {
+  run_cli_ok fork home
+  git config --global commit.gpgsign true
+  git config --global gpg.program "$HOME/no-signer"
+  run_cli_ok fork work
+  [[ "$output" == *"history skipped"* ]]
+  run_cli use home </dev/null
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Added"*"settings.json"*"[y/N]"* ]]
+  [ "$(cat "$CLAUDE_PROFILE_HOME/.current")" = work ]
 }

@@ -205,14 +205,14 @@ assert_swept_profile_preserved() {
   use_config_dir
   run_cli_ok fork original
   echo '{"mcpServers":{"edited":{}}}' > "$CLAUDE_CONFIG_DIR/.claude.json"
-  run_cli_ok new clean
+  run_cli_ok new clean <<< y
   [ "$(cat "$CLAUDE_CONFIG_DIR/.claude.json")" = '{}' ]
   [ ! -e "$CLAUDE_CONFIG_DIR/skills/custom" ]
   run_cli_ok use original
   grep -q edited "$CLAUDE_CONFIG_DIR/.claude.json"
   [ -f "$CLAUDE_CONFIG_DIR/skills/custom/SKILL.md" ]
   rm "$CLAUDE_CONFIG_DIR/.claude.json"
-  run_cli_ok use clean
+  run_cli_ok use clean <<< y
   run_cli_ok use original
   [ ! -e "$CLAUDE_CONFIG_DIR/.claude.json" ]
   [ ! -e "$(profile_dir original)/.claude-profile-home.json" ]
@@ -300,7 +300,7 @@ assert_swept_profile_preserved() {
   echo original > "$CLAUDE_CONFIG_DIR/.claude.json"
   run_cli_ok fork original
   echo changed > "$CLAUDE_CONFIG_DIR/.claude.json"
-  run_cli_ok new clean
+  run_cli_ok new clean <<< y
   [ "$(cat "$CLAUDE_CONFIG_DIR/.claude.json")" = '{}' ]
   [ "$(cat "$(profile_dir original)/.claude-profile-home.json")" = changed ]
   run_cli_ok use original

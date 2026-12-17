@@ -407,7 +407,16 @@ Created once by `_backup_raw_state()` on first `fork` or `new`. Normal profile o
 
 ### Auto-save before switch
 
-Every operation that changes the active profile (`use`, `new`, `deactivate`) saves the current profile first. The user never loses unsaved changes.
+Before saving the outgoing profile, `use` (also `switch`), `new` and `fork`
+call `_confirm_switch_save` under the lock. They share the active `diff`
+comparison against the last commit. A scratch worktree holds live configuration
+and project memory, with a private Git index and object directory. The preview
+works even when a previous switch moved the profile's files into live storage.
+
+If versioned files changed, only an affirmative answer allows the save.
+Cancellation happens before the switch marker, payload moves or destination
+creation. Recovery skips the preview when live state is empty, matching the
+empty-save guard. `deactivate` keeps its existing automatic save.
 
 When nothing would auto-save the live state — no profile is current (detached after `deactivate`), or `.current` names a profile dir that no longer exists — `use` and `new` refuse to proceed (`_guard_detached_live_state` in `commands/profile.sh`). They go ahead only with `--force`, when the live state is empty, when it is byte-identical to the original backup, or when the backup was created by that very command (first run — the fresh backup captures the live state). `fork <name>` preserves a detached live state as a profile and re-attaches. Plain `deactivate` preserves detached live state automatically as a generated `detached-...` profile before restoring the original backup.
 
