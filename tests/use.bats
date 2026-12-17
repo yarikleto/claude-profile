@@ -218,15 +218,15 @@ load test_helper
   local before
   before="$(git -C "$(profile_dir home)" rev-parse HEAD)"
   ln -s "$HOME/.claude.json" "$(profile_dir work)/linked.json"
-  mkdir -p "$CLAUDE_CODE_HOME/skills/ревью кода"
-  echo private > "$CLAUDE_CODE_HOME/skills/ревью кода/SKILL.md"
+  mkdir -p "$CLAUDE_CODE_HOME/skills/code review ✓"
+  echo private > "$CLAUDE_CODE_HOME/skills/code review ✓/SKILL.md"
   echo secret > "$CLAUDE_CODE_HOME/settings.json"
   rm "$CLAUDE_CODE_HOME/skills/my-skill/SKILL.md"
 
   run_cli use work <<< n
 
   [ "$status" -ne 0 ]
-  [[ "$output" == *"Added"*"skills/ревью кода/SKILL.md"* ]]
+  [[ "$output" == *"Added"*"skills/code review ✓/SKILL.md"* ]]
   [[ "$output" == *"Modified"*"settings.json"* ]]
   [[ "$output" == *"Deleted"*"skills/my-skill/SKILL.md"* ]]
   [[ "$output" == *"Save changes to home and switch to work? [y/N]"*"ancelled"* ]]
@@ -237,7 +237,7 @@ load test_helper
   [ -L "$(profile_dir work)/linked.json" ]
   [ -f "$(profile_dir work)/settings.json" ]
   [ "$(cat "$CLAUDE_CODE_HOME/settings.json")" = secret ]
-  [ -f "$CLAUDE_CODE_HOME/skills/ревью кода/SKILL.md" ]
+  [ -f "$CLAUDE_CODE_HOME/skills/code review ✓/SKILL.md" ]
   [ ! -e "$CLAUDE_PROFILE_HOME/.op-in-progress" ]
   [ ! -e "$CLAUDE_PROFILE_HOME/.lock" ]
 }
