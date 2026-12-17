@@ -64,6 +64,56 @@ _guard_detached_live_state() {
   exit 1
 }
 
+_confirm_switch_save() {
+  local current="$1" target="$2" dir="$PROFILES_DIR/$1"
+  local review recheck status path label color answer
+  _assert_profile_json_layout "$dir" || return 1
+  if ! review="$(_active_diff_status "$dir" --review)"; then
+    err "Could not inspect unsaved changes for $(_pname "$current")"
+    return 1
+  fi
+  if [[ -z "$review" ]]; then
+    return 0
+  fi
+
+  info "Unsaved changes in $(_pname "$current")"
+  while IFS=$'\t' read -r status path; do
+    case "$status" in
+      *A) label=Added; color="$GREEN" ;;
+      *D) label=Deleted; color="$RED" ;;
+      *)  label=Modified; color="$YELLOW" ;;
+    esac
+    if [[ "$path" == "$CLAUDE_HOME_JSON" ]]; then
+      if [[ "$CLAUDE_JSON_IN_CONFIG_DIR" == true ]]; then
+        path=".claude.json"
+      else
+        path=\~/.claude.json
+      fi
+    fi
+    printf '  %b%-9s%b %s\n' "$color" "$label" "$NC" "$path"
+  done <<< "${review#*$'\n'}"
+
+  printf 'Save changes to %s and switch to %s? [y/N] ' "$current" "$target"
+  if ! read -r answer; then
+    answer=""
+  fi
+  if [[ ! -t 0 ]]; then
+    printf '\n'
+  fi
+  if [[ ! "$answer" =~ ^[Yy]([Ee][Ss])?$ ]]; then
+    info "Switch cancelled — $(_pname "$current") is still active"
+    return 1
+  fi
+  if ! recheck="$(_active_diff_status "$dir" --review)"; then
+    err "Could not inspect unsaved changes for $(_pname "$current")"
+    return 1
+  fi
+  if [[ "$recheck" != "$review" ]]; then
+    err "Files changed during review — switch cancelled. Run the command again to review them."
+    return 1
+  fi
+}
+
 cmd_new() {
   local name="" force=false
   while [[ $# -gt 0 ]]; do
@@ -98,7 +148,7 @@ cmd_new() {
   current="$(get_current_validated)"
   _guard_detached_live_state "$current" "$force" "$backup_preexisted"
   if [[ -n "$current" && -d "$PROFILES_DIR/$current" ]]; then
-    _assert_profile_json_layout "$PROFILES_DIR/$current" || return 1
+    _confirm_switch_save "$current" "$name" || return 1
     info "Saving profile $(_pname "$current")..."
     # Saving phase marker BEFORE the first destructive move (see cmd_use).
     _mark_op use saving "$current" "$name"
@@ -138,6 +188,7 @@ cmd_fork() {
   current="$(get_current_validated)"
 
   if [[ -n "$current" && -d "$PROFILES_DIR/$current" ]]; then
+    _confirm_switch_save "$current" "$name" || return 1
     info "Saving profile $(_pname "$current")..."
     _save_current_to "$PROFILES_DIR/$current" "Auto-save before fork '$name'"
   fi
@@ -212,13 +263,16 @@ cmd_use() {
 
   _guard_detached_live_state "$current" "$force" "$backup_preexisted"
 
-  # Pre-validate target profile before any destructive operations
+  # Full validation can repair stored symlinks, so defer it until consent.
+  _assert_profile_path_safe "$profile_dir"
+  if [[ -n "$current" && -d "$PROFILES_DIR/$current" ]]; then
+    _confirm_switch_save "$current" "$name" || return 1
+  fi
   _validate_profile_for_load "$profile_dir" || exit 1
 
   # Mark the saving phase BEFORE the first destructive move: a crash mid-save
   # then sweeps live back to the source instead of exact-sync-deleting it.
   if [[ -n "$current" && -d "$PROFILES_DIR/$current" ]]; then
-    _assert_profile_json_layout "$PROFILES_DIR/$current" || return 1
     info "Saving $(_pname "$current")..."
     _mark_op use saving "$current" "$name"
     _save_current_to "$PROFILES_DIR/$current" "Auto-save before switch to '$name'" --move

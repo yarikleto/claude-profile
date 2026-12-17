@@ -70,7 +70,7 @@ setup_bulk_data() {
   echo "alpha memory" > "$CLAUDE_CODE_HOME/projects/my-project/memory/user.md"
   mkdir -p "$CLAUDE_CODE_HOME/projects/beta-only"
   echo "beta project" > "$CLAUDE_CODE_HOME/projects/beta-only/data.txt"
-  run_cli_ok fork beta
+  run_cli_ok fork beta <<< y
 
   run_cli_ok use alpha
   [ -f "$CLAUDE_CODE_HOME/projects/my-project/memory/user.md" ]

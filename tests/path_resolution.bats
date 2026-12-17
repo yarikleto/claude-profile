@@ -75,6 +75,8 @@ load test_helper
   cd "$BATS_TEST_TMPDIR"
   export CLAUDE_PROFILE_HOME="relative-store"
   run_cli_ok fork default
+  run_cli_ok diff
+  [[ "$output" == *"(no changes)"* ]]
 
   echo v2 > "$CLAUDE_CODE_HOME/projects/-repo/memory/MEMORY.md"
   run_cli diff

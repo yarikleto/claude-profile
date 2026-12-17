@@ -31,7 +31,7 @@ load test_helper
 @test "backup happens only once" {
   run_cli_ok fork first
   echo '{"modified": true}' > "$CLAUDE_CODE_HOME/settings.json"
-  run_cli_ok fork second
+  run_cli_ok fork second <<< y
 
   local backup="$(backup_dir)"
   grep -q '"effortLevel"' "$backup/settings.json"
@@ -42,7 +42,7 @@ load test_helper
   run_cli_ok fork default
   # fork auto-activates, so default is already active
   echo '{"active_change": true}' > "$CLAUDE_CODE_HOME/settings.json"
-  run_cli_ok fork forked
+  run_cli_ok fork forked <<< y
 
   local dir="$(profile_dir forked)"
   grep -q '"active_change"' "$dir/settings.json"
