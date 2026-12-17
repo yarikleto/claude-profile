@@ -66,41 +66,32 @@ _guard_detached_live_state() {
 
 _confirm_switch_save() {
   local current="$1" target="$2" dir="$PROFILES_DIR/$1"
-  local changes status path label color answer
+  local review recheck status path label color answer
   _assert_profile_json_layout "$dir" || return 1
-  # Recovery can leave live empty after sweeping the only copies back to disk.
-  if ! _live_state_nonempty; then
+  if ! review="$(_active_diff_status "$dir" --review)"; then
+    err "Could not inspect unsaved changes for $(_pname "$current")"
+    return 1
+  fi
+  if [[ -z "$review" ]]; then
     return 0
   fi
-  if [[ ! -e "$dir/.git" && ! -L "$dir/.git" ]]; then
-    warn "No history for $(_pname "$current") — cannot compare changes"
-  else
-    _git_require_safe_profile_repo "$dir" || return 1
-    if ! changes="$(_active_diff_status "$dir")"; then
-      err "Could not inspect unsaved changes for $(_pname "$current")"
-      return 1
-    fi
-    if [[ -z "$changes" ]]; then
-      return 0
-    fi
 
-    info "Unsaved changes in $(_pname "$current")"
-    while IFS=$'\t' read -r status path; do
-      case "$status" in
-        *A) label=Added; color="$GREEN" ;;
-        *D) label=Deleted; color="$RED" ;;
-        *)  label=Modified; color="$YELLOW" ;;
-      esac
-      if [[ "$path" == "$CLAUDE_HOME_JSON" ]]; then
-        if [[ "$CLAUDE_JSON_IN_CONFIG_DIR" == true ]]; then
-          path=".claude.json"
-        else
-          path=\~/.claude.json
-        fi
+  info "Unsaved changes in $(_pname "$current")"
+  while IFS=$'\t' read -r status path; do
+    case "$status" in
+      *A) label=Added; color="$GREEN" ;;
+      *D) label=Deleted; color="$RED" ;;
+      *)  label=Modified; color="$YELLOW" ;;
+    esac
+    if [[ "$path" == "$CLAUDE_HOME_JSON" ]]; then
+      if [[ "$CLAUDE_JSON_IN_CONFIG_DIR" == true ]]; then
+        path=".claude.json"
+      else
+        path=\~/.claude.json
       fi
-      printf '  %b%-9s%b %s\n' "$color" "$label" "$NC" "$path"
-    done <<< "$changes"
-  fi
+    fi
+    printf '  %b%-9s%b %s\n' "$color" "$label" "$NC" "$path"
+  done <<< "${review#*$'\n'}"
 
   printf 'Save changes to %s and switch to %s? [y/N] ' "$current" "$target"
   if ! read -r answer; then
@@ -111,6 +102,14 @@ _confirm_switch_save() {
   fi
   if [[ ! "$answer" =~ ^[Yy]([Ee][Ss])?$ ]]; then
     info "Switch cancelled — $(_pname "$current") is still active"
+    return 1
+  fi
+  if ! recheck="$(_active_diff_status "$dir" --review)"; then
+    err "Could not inspect unsaved changes for $(_pname "$current")"
+    return 1
+  fi
+  if [[ "$recheck" != "$review" ]]; then
+    err "Files changed during review — switch cancelled. Run the command again to review them."
     return 1
   fi
 }

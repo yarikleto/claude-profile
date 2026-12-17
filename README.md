@@ -158,8 +158,10 @@ Save changes to work and switch to home? [y/N]
 ```
 
 Enter `y` or `yes` to save and continue. Any other answer, Enter, or closed
-input cancels the command with a nonzero exit status. Your edits stay live
-and the current profile stays active. `--force` only applies to detached
+input cancels the command with a nonzero exit status. If tracked files
+change while the prompt is open, the switch also stops. Run the command
+again to review the latest changes. Your edits stay live and the current
+profile stays active. `--force` only applies to detached
 configurations. Scripts can run `claude-profile save` before switching.
 
 The preview follows [Git tracking](docs/configuration.md#git-tracking).

@@ -55,32 +55,39 @@ cmd_diff() {
 _snapshot_live_for_diff() {
   local dst="$1"
   local f base project child
+  # In the preview subshell, unmatched globs must disappear so cp can reject dangling links.
+  shopt -s nullglob
   for f in "$CLAUDE_DIR"/* "$CLAUDE_DIR"/.*; do
     base="${f##*/}"
     if _skip_live_entry "$base" || _git_history_path_is_excluded "$base"; then
       continue
     fi
-    if [[ "$base" == projects ]]; then
+    if [[ "$base" == projects && -d "$f" ]]; then
       # Switches move transcripts in place. Never duplicate them just to preview a save.
+      [[ -r "$f" && -x "$f" ]] || return 1
       for project in "$f"/* "$f"/.[!.]* "$f"/..?*; do
-        if [[ -e "$project/memory" ]]; then
+        if [[ -d "$project" && ! -x "$project" ]] || [[ -L "$project" && ! -e "$project" ]]; then
+          return 1
+        fi
+        if [[ -e "$project/memory" || -L "$project/memory" ]]; then
           mkdir -p "$dst/projects/${project##*/}" || return 1
           cp -RL "$project/memory" "$dst/projects/${project##*/}/memory" || return 1
         fi
       done
     elif [[ ( "$base" == skills && ( -e "$f/.trash" || -L "$f/.trash" ) ) ||
             ( "$base" == feedback && ( -e "$f/drafts" || -L "$f/drafts" ) ) ]]; then
+      [[ -r "$f" && -x "$f" ]] || return 1
       mkdir -p "$dst/$base" || return 1
       for child in "$f"/* "$f"/.[!.]* "$f"/..?*; do
-        if [[ -e "$child" ]] && ! _git_history_path_is_excluded "$base/${child##*/}"; then
+        if ! _git_history_path_is_excluded "$base/${child##*/}"; then
           cp -RL "$child" "$dst/$base/" || return 1
         fi
       done
-    elif [[ -e "$f" ]]; then
+    else
       cp -RL "$f" "$dst/$base" || return 1
     fi
   done
-  if [[ -e "$CLAUDE_JSON_FILE" ]]; then
+  if [[ -e "$CLAUDE_JSON_FILE" || -L "$CLAUDE_JSON_FILE" ]]; then
     cp -L "$CLAUDE_JSON_FILE" "$(_profile_home_json "$dst")" || return 1
   fi
 }
@@ -97,19 +104,36 @@ _print_diff_changes() {
 # A move-loaded profile has no payload left. Compare live files with its
 # committed tree using the private index and objects from _diff_git_status.
 _active_diff_status() (
-  local profile_dir="$1" tmp
+  local profile_dir="$1" mode="$2" tmp
+  if [[ -d "$CLAUDE_DIR" && ( ! -r "$CLAUDE_DIR" || ! -x "$CLAUDE_DIR" ) ]]; then
+    return 1
+  fi
+  # Recovery can leave live empty after sweeping the only copies back to disk.
+  if [[ "$mode" == --review ]] && ! _live_state_nonempty; then
+    return 0
+  fi
   tmp="$(mktemp -d "$PROFILES_DIR/.live-diff.XXXXXX")" || return 1
-  trap 'rm -rf -- "${tmp:?}"' EXIT
+  # cp preserves read-only directory modes, which would strand private files.
+  trap 'find "${tmp:?}" -type d ! -perm -0200 -exec chmod u+w {} +; rm -rf -- "${tmp:?}"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  if [[ ! -e "$profile_dir/.git" && ! -L "$profile_dir/.git" ]]; then
+    _assert_profile_path_safe "$profile_dir"
+    git -C "$tmp" init -q || return 1
+  else
+    if [[ "$mode" == --review ]]; then
+      _git_require_safe_profile_repo "$profile_dir" || return 1
+    fi
+    GIT_DIR="$(_canonical_path "$profile_dir/.git")" || return 1
+    GIT_WORK_TREE="$(_canonical_path "$tmp")" || return 1
+    export GIT_DIR GIT_WORK_TREE
+  fi
   if [[ -f "$profile_dir/.gitignore" && ! -L "$profile_dir/.gitignore" ]]; then
     cp "$profile_dir/.gitignore" "$tmp/.gitignore" || return 1
   fi
+  _git_write_ignore_policy "$tmp" || return 1
   _snapshot_live_for_diff "$tmp" || return 1
-  GIT_DIR="$(_canonical_path "$profile_dir/.git")" || return 1
-  GIT_WORK_TREE="$(_canonical_path "$tmp")" || return 1
-  export GIT_DIR GIT_WORK_TREE
-  _diff_git_status "$tmp" --display-only
+  _diff_git_status "$tmp" "$mode"
 )
 
 _diff_unsaved() {
@@ -118,7 +142,7 @@ _diff_unsaved() {
   echo ""
 
   if [[ "$(get_current)" == "$name" ]]; then
-    changes="$(_active_diff_status "$profile_dir")" || rc=$?
+    changes="$(_active_diff_status "$profile_dir" --display-only)" || rc=$?
   else
     changes="$(_diff_git_status "$profile_dir" --display-only)" || rc=$?
   fi

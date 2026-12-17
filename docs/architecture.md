@@ -413,7 +413,14 @@ comparison against the last commit. A scratch worktree holds live configuration
 and project memory, with a private Git index and object directory. The preview
 works even when a previous switch moved the profile's files into live storage.
 
-If versioned files changed, only an affirmative answer allows the save.
+The scratch copy uses the same refreshed ignore rules as the save. If a
+profile has no repository, the preview compares against an empty history.
+After an affirmative answer, the command repeats the comparison and checks
+the staged Git tree ID as well as the path list. This detects edits to an
+already listed file while the user was reading the prompt. The store lock
+only coordinates claude-profile commands, so quit external writers before
+switching.
+
 Cancellation happens before the switch marker, payload moves or destination
 creation. Recovery skips the preview when live state is empty, matching the
 empty-save guard. `deactivate` keeps its existing automatic save.

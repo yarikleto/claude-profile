@@ -313,3 +313,121 @@ load test_helper
   [[ "$output" == *"Added"*"settings.json"*"[y/N]"* ]]
   [ "$(cat "$CLAUDE_PROFILE_HOME/.current")" = work ]
 }
+
+@test "switch review: a broken skill link beside trash stops before moving live files" {
+  run_cli_ok fork work
+  mkdir "$CLAUDE_CODE_HOME/skills/.trash"
+  ln -s "$HOME/missing" "$CLAUDE_CODE_HOME/skills/broken"
+
+  run_cli new home <<< y
+  [ "$status" -ne 0 ]
+  [ -f "$CLAUDE_CODE_HOME/settings.json" ]
+  [ -L "$CLAUDE_CODE_HOME/skills/broken" ]
+  [ ! -e "$CLAUDE_PROFILE_HOME/.op-in-progress" ]
+}
+
+@test "switch review: inaccessible project memory is not treated as a deletion" {
+  local project="$CLAUDE_CODE_HOME/projects/repo"
+  mkdir -p "$project/memory"
+  echo durable > "$project/memory/MEMORY.md"
+  run_cli_ok fork work
+  chmod 000 "$project"
+  run_cli new home <<< y
+  chmod 700 "$project"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Could not inspect"* ]]
+  [ -f "$project/memory/MEMORY.md" ]
+  [ ! -e "$CLAUDE_PROFILE_HOME/.op-in-progress" ]
+}
+
+@test "switch review: applies refreshed ignore rules without changing the stored policy" {
+  run_cli_ok fork work
+  local policy="$(profile_dir work)/.gitignore"
+  cat > "$policy" <<'POLICY'
+/custom
+# BEGIN claude-profile managed: history-policy=1
+/obsolete
+# END claude-profile managed
+POLICY
+  echo private > "$CLAUDE_CODE_HOME/custom"
+  echo pending > "$CLAUDE_CODE_HOME/obsolete"
+
+  run_cli new home </dev/null
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Added"*"obsolete"* && "$output" != *"custom"* ]]
+  grep -Fxq /obsolete "$policy"
+  [ ! -e "$(profile_dir home)" ]
+}
+
+@test "switch review: editing an already listed file while the prompt is open invalidates consent" {
+  run_cli_ok fork work
+  local log="$BATS_TEST_TMPDIR/preview" response="$BATS_TEST_TMPDIR/response"
+  echo initial > "$CLAUDE_CODE_HOME/settings.json"
+  mkfifo "$response"
+  (
+    for i in {1..200}; do
+      if grep -qF '[y/N]' "$log" 2>/dev/null; then
+        echo later > "$CLAUDE_CODE_HOME/settings.json"
+        echo y
+        exit 0
+      fi
+      sleep 0.05
+    done
+    exit 1
+  ) > "$response" &
+  local writer=$! result=0
+  bash "$CLAUDE_PROFILE" fork home < "$response" > "$log" 2>&1 || result=$?
+  wait "$writer"
+  [ "$result" -ne 0 ]
+  [ "$(cat "$CLAUDE_CODE_HOME/settings.json")" = later ]
+  grep -q effortLevel "$(profile_dir work)/settings.json"
+  [ ! -e "$(profile_dir home)" ]
+  [ ! -e "$CLAUDE_PROFILE_HOME/.op-in-progress" ]
+}
+
+@test "switch review: leaves no scratch copy of read-only directories after cancellation" {
+  run_cli_ok fork work
+  local skill="$CLAUDE_CODE_HOME/skills/readonly"
+  mkdir "$skill"
+  echo private > "$skill/SKILL.md"
+  chmod 500 "$skill"
+  run_cli new home <<< n
+  chmod 700 "$skill"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"readonly/SKILL.md"* ]]
+  [ -z "$(find "$CLAUDE_PROFILE_HOME" -name '.live-diff.*' -print -quit)" ]
+}
+
+@test "switch review: cancellation leaves no split index in the profile repository" {
+  run_cli_ok fork work
+  local dir="$(profile_dir work)"
+  git -C "$dir" config core.splitIndex true
+  echo changed > "$CLAUDE_CODE_HOME/settings.json"
+  run_cli new home <<< n
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Modified"*"settings.json"* ]]
+  [ -z "$(find "$dir/.git" -name 'sharedindex.*' -print -quit)" ]
+}
+
+@test "switch review: a missing repository still previews live files before saving" {
+  run_cli_ok fork work
+  mv "$(profile_dir work)/.git" "$BATS_TEST_TMPDIR/saved-repo"
+  echo changed > "$CLAUDE_CODE_HOME/settings.json"
+  run_cli new home <<< n
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Added"*"settings.json"*"[y/N]"* ]]
+  [ ! -e "$(profile_dir work)/.git" ]
+  [ ! -e "$(profile_dir home)" ]
+}
+
+@test "switch review: a live directory that cannot be listed is not empty recovery state" {
+  run_cli_ok fork work
+  rm "$HOME/.claude.json"
+  chmod 100 "$CLAUDE_CODE_HOME"
+  run_cli new home <<< y
+  chmod 700 "$CLAUDE_CODE_HOME"
+  [ "$status" -ne 0 ]
+  [ ! -e "$CLAUDE_PROFILE_HOME/.op-in-progress" ]
+  [ ! -e "$(profile_dir home)" ]
+  [ "$(cat "$CLAUDE_PROFILE_HOME/.current")" = work ]
+}

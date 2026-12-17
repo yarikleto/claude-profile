@@ -276,3 +276,24 @@ EOF
   [[ "$output" == *$'M\tsettings.json'* ]]
   [[ "$output" != *chat.jsonl* ]]
 }
+
+@test "diff: legacy project transcripts stay hidden in previews and commit comparisons" {
+  mkdir -p "$CLAUDE_CODE_HOME/projects/repo/memory"
+  echo private > "$CLAUDE_CODE_HOME/projects/repo/chat.jsonl"
+  run_cli_ok fork work
+  local dir="$(profile_dir work)" old
+  git -C "$dir" add -f projects/repo/chat.jsonl
+  git -C "$dir" commit -qm legacy
+  old="$(git -C "$dir" rev-parse HEAD)"
+
+  run_cli_ok diff
+  [[ "$output" == *"(no changes)"* ]]
+  run_cli_ok new home </dev/null
+  run_cli_ok use work
+  echo durable > "$CLAUDE_CODE_HOME/projects/repo/memory/MEMORY.md"
+  echo changed > "$CLAUDE_CODE_HOME/settings.json"
+  run_cli_ok save
+  LC_ALL=C run_cli_ok diff work "$old"
+  [[ "$output" == *"2 files changed"* ]]
+  [[ "$output" == *"MEMORY.md"* && "$output" != *"chat.jsonl"* && "$output" != *private* ]]
+}
