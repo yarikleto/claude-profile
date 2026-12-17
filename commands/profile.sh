@@ -264,13 +264,16 @@ cmd_use() {
 
   _guard_detached_live_state "$current" "$force" "$backup_preexisted"
 
-  # Pre-validate target profile before any destructive operations
+  # Full validation can repair stored symlinks, so defer it until consent.
+  _assert_profile_path_safe "$profile_dir"
+  if [[ -n "$current" && -d "$PROFILES_DIR/$current" ]]; then
+    _confirm_switch_save "$current" "$name" || return 1
+  fi
   _validate_profile_for_load "$profile_dir" || exit 1
 
   # Mark the saving phase BEFORE the first destructive move: a crash mid-save
   # then sweeps live back to the source instead of exact-sync-deleting it.
   if [[ -n "$current" && -d "$PROFILES_DIR/$current" ]]; then
-    _confirm_switch_save "$current" "$name" || return 1
     info "Saving $(_pname "$current")..."
     _mark_op use saving "$current" "$name"
     _save_current_to "$PROFILES_DIR/$current" "Auto-save before switch to '$name'" --move

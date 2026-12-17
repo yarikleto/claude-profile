@@ -217,6 +217,7 @@ load test_helper
   run_cli_ok use home
   local before
   before="$(git -C "$(profile_dir home)" rev-parse HEAD)"
+  ln -s "$HOME/.claude.json" "$(profile_dir work)/linked.json"
   mkdir -p "$CLAUDE_CODE_HOME/skills/ревью кода"
   echo private > "$CLAUDE_CODE_HOME/skills/ревью кода/SKILL.md"
   echo secret > "$CLAUDE_CODE_HOME/settings.json"
@@ -233,6 +234,7 @@ load test_helper
   [ "$(cat "$CLAUDE_PROFILE_HOME/.current")" = home ]
   [ "$(git -C "$(profile_dir home)" rev-parse HEAD)" = "$before" ]
   [ ! -e "$(profile_dir home)/settings.json" ]
+  [ -L "$(profile_dir work)/linked.json" ]
   [ -f "$(profile_dir work)/settings.json" ]
   [ "$(cat "$CLAUDE_CODE_HOME/settings.json")" = secret ]
   [ -f "$CLAUDE_CODE_HOME/skills/ревью кода/SKILL.md" ]
@@ -276,9 +278,12 @@ load test_helper
 @test "switch review: runtime changes need no consent or temporary transcript copies" {
   run_cli_ok fork home
   run_cli_ok fork work
-  mkdir -p "$CLAUDE_CODE_HOME/projects/foo" "$CLAUDE_CODE_HOME/cache"
-  touch "$CLAUDE_CODE_HOME/projects/foo/chat.jsonl" "$CLAUDE_CODE_HOME/cache/item"
-  chmod 000 "$CLAUDE_CODE_HOME/projects/foo/chat.jsonl" "$CLAUDE_CODE_HOME/cache/item"
+  local path
+  for path in projects/foo/chat.jsonl cache/item skills/.trash/old feedback/drafts/draft; do
+    mkdir -p "$CLAUDE_CODE_HOME/${path%/*}"
+    touch "$CLAUDE_CODE_HOME/$path"
+    chmod 000 "$CLAUDE_CODE_HOME/$path"
+  done
   run_cli use home </dev/null
   [ "$status" -eq 0 ]
   [[ "$output" != *"[y/N]"* ]]

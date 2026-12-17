@@ -565,7 +565,8 @@ JSON
   echo "data" > "$(profile_dir target)/skills/locked-skill/SKILL.md"
   chmod 000 "$(profile_dir target)/skills/locked-skill"
 
-  run_cli use target
+  run_cli use target <<< y
+  [ "$status" -ne 0 ]
   # Live settings should still have source's content (switch should be aborted)
   grep -q '"important"' "$CLAUDE_CODE_HOME/settings.json"
   [ -d "$CLAUDE_CODE_HOME/skills" ]

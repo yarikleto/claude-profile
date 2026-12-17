@@ -54,7 +54,7 @@ cmd_diff() {
 
 _snapshot_live_for_diff() {
   local dst="$1"
-  local f base project
+  local f base project child
   for f in "$CLAUDE_DIR"/* "$CLAUDE_DIR"/.*; do
     base="${f##*/}"
     if _skip_live_entry "$base" || _git_history_path_is_excluded "$base"; then
@@ -66,6 +66,14 @@ _snapshot_live_for_diff() {
         if [[ -e "$project/memory" ]]; then
           mkdir -p "$dst/projects/${project##*/}" || return 1
           cp -RL "$project/memory" "$dst/projects/${project##*/}/memory" || return 1
+        fi
+      done
+    elif [[ ( "$base" == skills && ( -e "$f/.trash" || -L "$f/.trash" ) ) ||
+            ( "$base" == feedback && ( -e "$f/drafts" || -L "$f/drafts" ) ) ]]; then
+      mkdir -p "$dst/$base" || return 1
+      for child in "$f"/* "$f"/.[!.]* "$f"/..?*; do
+        if [[ -e "$child" ]] && ! _git_history_path_is_excluded "$base/${child##*/}"; then
+          cp -RL "$child" "$dst/$base/" || return 1
         fi
       done
     elif [[ -e "$f" ]]; then
